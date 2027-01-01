@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Finals Week</title><style>body{background:#000;color:#ccc;font:16px sans-serif;display:grid;place-items:center;height:90vh}</style>Restarting...
+<script>
+// only ever goes back to the game page next to it
+const u = new URL("./" + location.search + "#fresh", location.href);
+u.hostname = { "127.0.0.1": "localhost", "localhost": "127.0.0.1" }[u.hostname] || u.hostname;
+setTimeout(() => location.replace(u), 1000);
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"597dc3f1e52046a0a1cd68c55346ecfd","r":1,"spa":2}' crossorigin="anonymous"></script>
