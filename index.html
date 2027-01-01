@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>
+if (location.protocol === "http:" && location.hostname.endsWith("zaddy.space")) location.replace("https:" + location.href.slice(5));
+// data files over 1 MB are stored as 1 MB slices, because the host ignores Range requests: answer the game's requests from them.
+// The game asks for a few files, waits, then asks for more, so over the internet most of the time went on waiting. After the code
+// has downloaded, all slices are fetched ahead in the order the game uses them (order.json) and kept in the browser's cache storage.
+(() => {
+  const M = 1048576, sizes = window.uewSlices = {"20":5395052,"26":1723844,"27":16777216,"27.1":16777216,"27.10":16777216,"27.11":3932160,"27.2":16777216,"27.3":16777216,"27.4":16777216,"27.5":16777216,"27.6":16777216,"27.7":16777216,"27.8":16777216,"27.9":16777216,"7":16777216,"7.1":16777216,"7.10":16777216,"7.11":16777216,"7.12":16777216,"7.13":16777216,"7.14":16777216,"7.15":16777216,"7.16":16777216,"7.17":16777216,"7.18":16777216,"7.19":16777216,"7.2":16777216,"7.20":16777216,"7.21":16777216,"7.22":16777216,"7.23":16777216,"7.24":16777216,"7.25":16777216,"7.26":16777216,"7.27":16777216,"7.28":16777216,"7.29":16777216,"7.3":16777216,"7.30":16777216,"7.31":16777216,"7.32":16777216,"7.33":16777216,"7.34":16777216,"7.35":16777216,"7.36":16777216,"7.37":16777216,"7.38":16777216,"7.39":16777216,"7.4":16777216,"7.40":16777216,"7.41":16777216,"7.42":16777216,"7.43":16777216,"7.44":16777216,"7.45":16777216,"7.46":16777216,"7.47":16777216,"7.48":16777216,"7.49":16777216,"7.5":16777216,"7.50":16777216,"7.51":16777216,"7.52":16777216,"7.53":16777216,"7.54":16777216,"7.55":16777216,"7.56":16777216,"7.57":16777216,"7.58":16777216,"7.59":16777216,"7.6":16777216,"7.60":16777216,"7.61":16777216,"7.62":16777216,"7.63":16777216,"7.64":16777216,"7.65":16777216,"7.66":16777216,"7.67":16777216,"7.68":16777216,"7.69":16777216,"7.7":16777216,"7.70":16777216,"7.71":16777216,"7.72":16777216,"7.73":16777216,"7.74":16777216,"7.75":16777216,"7.76":7051603,"7.8":16777216,"7.9":16777216}, VER = "04044d8c6c", real = window.fetch.bind(window), live = new Map();
+  let keep = !!window.caches;
+  const store = keep ? caches.open("finals-week-" + VER).catch(() => { keep = false; return null; }) : Promise.resolve(null);
+  if (keep) caches.keys().then(ks => ks.forEach(k => { if (k.startsWith("finals-week-") && k !== "finals-week-" + VER) caches.delete(k); })).catch(() => {});
+  const lenOf = n => { const i = n.lastIndexOf("~"); return Math.min(M, sizes[n.slice(0, i)] - n.slice(i + 1) * M); };
+  const load = async (n, ahead) => {
+    const c = await store, u = "data/" + n;
+    const hit = c && await c.match(u).catch(() => null);
+    if (hit) { if (ahead) return null; const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === lenOf(n)) return b; }
+    const r = await real(u, { cache: c && keep ? "no-store" : "default", priority: ahead ? "low" : "high" });
+    if (!r.ok) throw new Error(`HTTP ${r.status} for ${u}`);
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (b.length !== lenOf(n)) throw new Error(`short read of ${u}`);
+    // out of room: go on without keeping files, and stop fetching ahead
+    if (c && keep) await c.put(u, new Response(b)).catch(() => { keep = false; });
+    return b;
+  };
+  const slice = async (n, ahead) => {
+    let p = live.get(n);
+    if (!p) { p = load(n, ahead).finally(() => live.delete(n)); live.set(n, p); }
+    return p;
+  };
+  window.fetch = async (u, o = {}) => {
+    const m = typeof u === "string" && /(?:^|\/)data\/([^\/?#]+)$/.exec(u), size = m && sizes[m[1]];
+    if (!size) return real(u, o);
+    const range = o.headers && /^bytes=(\d+)-(\d+)$/.exec(o.headers.Range || "");
+    const from = range ? +range[1] : 0, to = range ? Math.min(+range[2] + 1, size) : size, out = new Uint8Array(to - from), jobs = [];
+    {
+      for (let k = Math.floor(from / M); k * M < to; k++) jobs.push((async () => {
+        // null: a fetch-ahead found it in the cache already, read it from there
+        const n = `${m[1]}~${k}`, b = await slice(n) || await slice(n), at = k * M;
+        out.set(b.subarray(Math.max(0, from - at), Math.min(b.length, to - at)), Math.max(0, at - from));
+      })());
+      await Promise.all(jobs);
+    }
+    return new Response(out, { status: range ? 206 : 200, headers: { "Content-Type": "application/octet-stream" } });
+  };
+  const st = window.uewAhead = { done: 0, total: 0, failed: 0 };
+  window.uewFetchAhead = async () => {
+    if (!await store || st.total) return;
+    const list = await real("order.json?v=" + VER).then(r => r.ok ? r.json() : []).catch(() => []);
+    st.total = list.length;
+    let i = 0;
+    await Promise.all(Array.from({ length: 12 }, async () => {
+      while (keep && i < list.length) {
+        const n = list[i++];
+        for (let a = 0; a < 4; a++) {
+          try { await slice(n, true); st.done++; break; }
+          catch (e) { if (a === 3) st.failed++; else await new Promise(r => setTimeout(r, 1000 << a)); }
+        }
+      }
+    }));
+    console.log(`[ahead] ${st.done} of ${st.total} files ready, ${st.failed} failed, ${Math.round(performance.now() / 1000)} s after opening the page`);
+  };
+})();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finals Week</title>
+<link rel="icon" href="favicon.ico">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; aspect-ratio: 1280 / 720;
+           width: 100%; height: auto; outline: none; }
+  @media (min-aspect-ratio: 1280 / 720) { canvas { width: auto; height: 100%; } }
+  #fps { position: fixed; left: 2px; top: 1px; z-index: 11; font: 600 10px/1 ui-monospace, Consolas, monospace; color: #e8e8e8; pointer-events: none; display: none; }
+  #who { display: block; margin-top: 26px; font: 400 11px/1.6 ui-monospace, monospace; letter-spacing: .08em; color: #b5bdd3; }
+  #who input { font: inherit; color: #fff; background: #1a1c24; border: 1px solid #3a4157; border-radius: 4px; padding: 4px 8px; width: 13em; margin-left: 6px; }
+</style>
+</head>
+<body>
+<canvas id="canvas" width="1280" height="720" tabindex="0"></canvas>
+<script>
+// a refresh would leave the old game in this process and slow the new one to a third: pass through restart.html, which gives a fresh one
+(() => {
+  let again = false;
+  try { again = sessionStorage.getItem("uewPlayed") === "1"; sessionStorage.setItem("uewPlayed", "1"); } catch (e) {}
+  if (location.hash === "#fresh") { history.replaceState(null, "", location.pathname + location.search); return; }
+  if (!again || self.uewEmbedded) return;
+  const u = new URL("restart.html" + location.search, location.href);
+  u.hostname = { "127.0.0.1": "localhost", "localhost": "127.0.0.1" }[u.hostname] || u.hostname;
+  location.replace(u);
+  document.write("<plaintext hidden>");
+})();
+</script>
+<script>
+  // render size, read once by the game at start: "native" (--resolution native, or ?res=native) draws at the window's own
+  // pixel count instead of a fixed size the page scales up, so text and UI stay sharp; ?res=WxH picks a size
+  (() => {
+    const c = document.getElementById("canvas");
+    const want = new URLSearchParams(location.search).get("res") || "1280x720";
+    let w = 0, h = 0;
+    if (want === "native") {
+      const d = Math.min(window.devicePixelRatio || 1, 3);
+      // a page loading in a hidden or not yet laid out view reads a 0x0 window: the screen stands in
+      w = (innerWidth || screen.availWidth || 1280) * d; h = (innerHeight || screen.availHeight || 720) * d;
+      const s = Math.min(1, 3840 / w, 2160 / h);
+      w = Math.round(w * s); h = Math.round(h * s);
+    } else {
+      const m = /^(\d{3,5})x(\d{3,5})$/.exec(want);
+      if (m) { w = +m[1]; h = +m[2]; }
+    }
+    if (w >= 320 && h >= 200) {
+      // multiples of 8: Unreal Engine 3 rounds its depth buffer up to 8 pixels, and D3D11 draws to a smaller back
+      // buffer with it while WebGPU wants attachments of one size (at 1600x900 every frame failed: depth 1600x904)
+      w &= ~7; h &= ~7;
+      c.width = w; c.height = h; c.style.aspectRatio = `${w} / ${h}`;
+      // Unreal Engine 3 takes its render size from its settings files (Rocket League: 1280x720) unless the command line
+      // gives one
+      window.uewResArgs = [`-ResX=${w}`, `-ResY=${h}`];
+    }
+  })();
+</script>
+<script src="port_loader.js?v=7d3de986bc"></script>
+<label id="who">Your name <input id="name" maxlength="15" autocomplete="off" spellcheck="false"></label>
+<div id="fps"></div>
+<script>document.querySelector(".loading-intro").appendChild(document.getElementById("who"));</script>
+<script>
+  // frame counter: Ctrl+Shift+F toggles it (remembered), ?fps=1 or ?fps=0 in the address overrides
+  (() => {
+    const el = document.getElementById("fps");
+    let on = true;
+    try { const v = localStorage.getItem("uewFps"); if (v !== null) on = v === "1"; } catch (e) {}
+    const q = new URLSearchParams(location.search).get("fps");
+    if (q !== null) on = q !== "0";
+    const show = () => { el.style.display = on ? "block" : "none"; };
+    show();
+    addEventListener("keydown", e => {
+      if (e.ctrlKey && e.shiftKey && e.code === "KeyF") {
+        on = !on; show();
+        try { localStorage.setItem("uewFps", on ? "1" : "0"); } catch (err) {}
+        e.preventDefault(); e.stopImmediatePropagation();
+      }
+    }, true);
+    let last = performance.now(), frames = 0;
+    const tick = now => {
+      const n = (window.Module && Module.uewPresents) || 0;
+      PortLoader.state.frames = PortLoader.state.draws = n;
+      if (now - last >= 500) {
+        const fps = (n - frames) * 1000 / (now - last);
+        if (on) el.textContent = n ? fps.toFixed(0) : "";
+        frames = n; last = now;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  })();
+</script>
+<script>
+  const codeBytes = 637760652;
+  PortLoader.codeTotal(codeBytes);
+  const parts = ["game.wasm.0", "game.wasm.1", "game.wasm.2", "game.wasm.3", "game.wasm.4", "game.wasm.5", "game.wasm.6", "game.wasm.7", "game.wasm.8", "game.wasm.9", "game.wasm.10", "game.wasm.11", "game.wasm.12", "game.wasm.13", "game.wasm.14", "game.wasm.15", "game.wasm.16", "game.wasm.17", "game.wasm.18", "game.wasm.19", "game.wasm.20", "game.wasm.21", "game.wasm.22", "game.wasm.23", "game.wasm.24", "game.wasm.25"];
+  var Module = {
+    canvas: document.getElementById("canvas"),
+    arguments: ["--image","/image.bin","--root","/game","--save","/save/CopyGirls-Win64-Shipping","--exe","CopyGirls/Binaries/Win64/CopyGirls-Win64-Shipping.exe","-dx11","-nothreadtimeout"].concat(window.uewResArgs || [], new URLSearchParams(location.search).getAll("arg")),
+    uewSave: "/save/CopyGirls-Win64-Shipping",
+    uewSeed: {},
+    uewAsyncShaders: true,
+    uewPipes: "pipes.gz?v=2cb96aec54",
+    uewDebugPanel: false,
+    uewNetPlaceholders: false,
+    uewLanUrl: "wss://finals-week-lan.tinkles.workers.dev",
+    uewCacheMB: 682,
+    uewGpuMB: 3738,
+    uewSteam: {"mode":"offline","relay":false,"url":"http://localhost:3000","versions":["STEAMAPPS_INTERFACE_VERSION008","STEAMHTTP_INTERFACE_VERSION003","STEAMINVENTORY_INTERFACE_V003","STEAMMUSICREMOTE_INTERFACE_VERSION001","STEAMMUSIC_INTERFACE_VERSION001","STEAMPARENTALSETTINGS_INTERFACE_VERSION001","STEAMREMOTEPLAY_INTERFACE_VERSION002","STEAMREMOTESTORAGE_INTERFACE_VERSION016","STEAMSCREENSHOTS_INTERFACE_VERSION003","STEAMTIMELINE_INTERFACE_V004","STEAMUGC_INTERFACE_VERSION020","STEAMUSERSTATS_INTERFACE_VERSION013","STEAMVIDEO_INTERFACE_V007","SteamClient017","SteamClient021","SteamController008","SteamFriends017","SteamGameServer015","SteamGameServerStats001","SteamInput006","SteamMatchGameSearch001","SteamMatchMaking009","SteamMatchMakingServers002","SteamNetworking006","SteamNetworkingMessages002","SteamNetworkingSockets012","SteamNetworkingUtils004","SteamParties002","SteamUser023","SteamUtils010"]},
+    uewEpic: {"app":null,"mode":"off","namespace":null},
+    uewWisp: {},
+    print: t => console.log(t),
+    printErr: t => console.log(t),
+    setStatus: t => { if (t) PortLoader.setStatus(t); },
+    onRuntimeInitialized: () => PortLoader.starting(),
+  };
+  // the game's Quit button: the port's page in a new tab, and the game goes on
+  Module.uewQuit = () => {
+    const url = "https://bio.zaddy.space", w = window.open(url, "_blank");
+    if (w) { try { w.opener = null; } catch (e) {} return; }
+    const a = document.createElement("a");   // the browser blocked the tab: a link to click
+    a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "port by zaddy: bio.zaddy.space";
+    a.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:12;padding:10px 16px;border-radius:8px;background:#111;color:#b9cdff;font:14px ui-monospace,monospace";
+    a.onclick = () => a.remove(); document.body.appendChild(a); setTimeout(() => a.remove(), 10000);
+  };
+  if (parts.length) {
+    // the parts are fed in order to a streaming compile, which runs while they arrive
+    Module.instantiateWasm = (imports, done) => {
+      // a few whole parts at a time, each retried: over the internet, downloads left waiting for their turn get dropped
+      let got = 0;
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const load = async i => {
+        for (let attempt = 0; ; attempt++) {
+          let n = 0;
+          try {
+            const r = await fetch(parts[i] + "?v=21d4b979da");
+            if (!r.ok) throw new Error(`HTTP ${r.status} for ${parts[i]}`);
+            const chunks = [], rd = r.body.getReader();
+            for (;;) {
+              let timer;
+              const { done: end, value } = await Promise.race([rd.read(),
+                new Promise((_, no) => { timer = setTimeout(() => { no(new Error("download stalled")); rd.cancel().catch(() => {}); }, 30000); })]).finally(() => clearTimeout(timer));
+              if (end) break;
+              n += value.length; got += value.length; chunks.push(value);
+              PortLoader.codeProgress(got);
+            }
+            return chunks;
+          } catch (e) {
+            got -= n; PortLoader.codeProgress(got);
+            if (attempt >= 5) throw e;
+            await wait(500 << attempt);
+          }
+        }
+      };
+      const AHEAD = 4, jobs = [];
+      const start = i => { if (i < parts.length && !jobs[i]) { jobs[i] = load(i); jobs[i].catch(() => {}); } };
+      const body = new ReadableStream({
+        async start(ctl) {
+          for (let i = 0; i < parts.length; i++) {
+            for (let k = i; k < i + AHEAD; k++) start(k);
+            for (const c of await jobs[i]) ctl.enqueue(c);
+            jobs[i] = true;
+          }
+          PortLoader.setStatus("Compiling…");
+          ctl.close();
+        }
+      });
+      WebAssembly.instantiateStreaming(new Response(body, { headers: { "Content-Type": "application/wasm" } }), imports)
+        .then(r => done(r.instance, r.module))
+        .catch(e => { PortLoader.fail("Failed to load: " + e.message); });
+      return {};
+    };
+  }
+</script>
+<script>
+// the microphone is on unless the address says ?mic=0 (the browser still asks the player)
+{ const u = new URL(location.href); if (!u.searchParams.has("mic")) { u.searchParams.set("mic", "1"); history.replaceState(null, "", u); } }
+// per-user Unreal settings: multiplayer over plain UDP (the virtual LAN) instead of Steam sockets, and lighter graphics
+// defaults (what a player picks in the Video menu is saved separately and wins)
+window.uewSeedFiles = {
+  "Users/Player/AppData/Local/Unreal Engine/Engine/Config/UserGame.ini": btoa("[Internationalization]\r\n!LocalizationPaths=ClearArray\r\n+LocalizationPaths=C:/Users/Player/AppData/Local/PortText\r\n+LocalizationPaths=%GAMEDIR%Content/Localization/Game\r\n"),
+  "Users/Player/AppData/Local/Unreal Engine/Engine/Config/UserEngine.ini": btoa("[SystemSettings]\r\nr.AntiAliasingMethod=2\r\nr.Shadow.DistanceScale=2.5\r\n\r\n[/Script/Engine.GameEngine]\r\n!NetDriverDefinitions=ClearArray\r\n+NetDriverDefinitions=(DefName=\"GameNetDriver\",DriverClassName=\"/Script/OnlineSubsystemUtils.IpNetDriver\",DriverClassNameFallback=\"/Script/OnlineSubsystemUtils.IpNetDriver\")\r\n+NetDriverDefinitions=(DefName=\"BeaconNetDriver\",DriverClassName=\"/Script/OnlineSubsystemUtils.IpNetDriver\",DriverClassNameFallback=\"/Script/OnlineSubsystemUtils.IpNetDriver\")\r\n+NetDriverDefinitions=(DefName=\"DemoNetDriver\",DriverClassName=\"/Script/Engine.DemoNetDriver\",DriverClassNameFallback=\"/Script/Engine.DemoNetDriver\")\r\n\r\n"),
+  "Users/Player/AppData/Local/Unreal Engine/Engine/Config/UserGameUserSettings.ini": btoa("[ScalabilityGroups]\r\nsg.ResolutionQuality=70\r\nsg.ViewDistanceQuality=2\r\nsg.AntiAliasingQuality=1\r\nsg.ShadowQuality=1\r\nsg.GlobalIlluminationQuality=1\r\nsg.ReflectionQuality=1\r\nsg.PostProcessQuality=1\r\nsg.TextureQuality=2\r\nsg.EffectsQuality=1\r\nsg.FoliageQuality=1\r\nsg.ShadingQuality=1\r\nsg.LandscapeQuality=1\r\n"),
+};
+</script>
+<script>
+// the menu's Quit button reads PORT BY ZADDY in every language
+for (const c of "en de es es-419 fr it ja ko pl pt-BR ru tr uk zh-Hans zh-Hant".split(" ")) window.uewSeedFiles["Users/Player/AppData/Local/PortText/" + c + "/PortText.locres"] = "DhR0dWdKA/xKFZCdwzd/GwNfAAAAAAAAAAEAAAABAAAAAAAAAAEAAAAAAQAAAEDUEN8hAAAAMDYxQjRCMjc0QUQ4RTEzOUZGRkM3MEI0NzBCMEUwRkYAH2iaHQAAAAABAAAADgAAAFBPUlQgQlkgWkFERFkAAQAAAA==";
+</script>
+<script>
+// the name other players see, kept in this browser; ?name= sets it from the address. The game reads it once while it starts
+(() => {
+  const box = document.getElementById("name"), who = document.getElementById("who"), clean = s => s.replace(/[^A-Za-z0-9_]/g, "").slice(0, 15);
+  let n = clean(new URLSearchParams(location.search).get("name") || "");
+  try { n = n || localStorage.getItem("uewName") || ""; } catch (e) {}
+  n = n || "Player" + (1000 + Math.floor(Math.random() * 9000));
+  const keep = () => { try { localStorage.setItem("uewName", n); } catch (e) {} };
+  box.value = n; keep();
+  box.addEventListener("input", () => { box.value = clean(box.value); if (box.value) { n = box.value; keep(); } });
+  for (const ev of ["keydown", "keyup", "keypress", "mousedown", "pointerdown"]) who.addEventListener(ev, e => e.stopPropagation());
+  Module.uewName = () => { who.remove(); return n; };
+})();
+</script>
+<script>window.portDataVersion = "d299d23762"; window.portDataFiles = {"16":3,"17":259568,"18":326,"19":930,"20":5395052,"24":226,"25":1656,"26":1723844,"27":16777216,"27.1":16777216,"27.10":16777216,"27.11":3932160,"27.2":16777216,"27.3":16777216,"27.4":16777216,"27.5":16777216,"27.6":16777216,"27.7":16777216,"27.8":16777216,"27.9":16777216,"7":16777216,"7.1":16777216,"7.10":16777216,"7.11":16777216,"7.12":16777216,"7.13":16777216,"7.14":16777216,"7.15":16777216,"7.16":16777216,"7.17":16777216,"7.18":16777216,"7.19":16777216,"7.2":16777216,"7.20":16777216,"7.21":16777216,"7.22":16777216,"7.23":16777216,"7.24":16777216,"7.25":16777216,"7.26":16777216,"7.27":16777216,"7.28":16777216,"7.29":16777216,"7.3":16777216,"7.30":16777216,"7.31":16777216,"7.32":16777216,"7.33":16777216,"7.34":16777216,"7.35":16777216,"7.36":16777216,"7.37":16777216,"7.38":16777216,"7.39":16777216,"7.4":16777216,"7.40":16777216,"7.41":16777216,"7.42":16777216,"7.43":16777216,"7.44":16777216,"7.45":16777216,"7.46":16777216,"7.47":16777216,"7.48":16777216,"7.49":16777216,"7.5":16777216,"7.50":16777216,"7.51":16777216,"7.52":16777216,"7.53":16777216,"7.54":16777216,"7.55":16777216,"7.56":16777216,"7.57":16777216,"7.58":16777216,"7.59":16777216,"7.6":16777216,"7.60":16777216,"7.61":16777216,"7.62":16777216,"7.63":16777216,"7.64":16777216,"7.65":16777216,"7.66":16777216,"7.67":16777216,"7.68":16777216,"7.69":16777216,"7.7":16777216,"7.70":16777216,"7.71":16777216,"7.72":16777216,"7.73":16777216,"7.74":16777216,"7.75":16777216,"7.76":7051603,"7.8":16777216,"7.9":16777216};</script>
+<script src="port_store.js?v=6c5b8c8a8d"></script>
+<script src="uew_lan.js?v=21d4b979da"></script>
+<script>
+if (self.crossOriginIsolated) {
+  const j=document.createElement("script");
+  j.src="game.js?v=21d4b979da";
+  Module.mainScriptUrlOrBlob=new URL(j.src,location.href).href;
+  document.body.appendChild(j);
+} else PortLoader.fail("Real-threaded Finals Week can't start here. Open the https address in an up-to-date Chrome or Edge.");
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"597dc3f1e52046a0a1cd68c55346ecfd","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
